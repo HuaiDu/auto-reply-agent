@@ -6,7 +6,7 @@
 
 ### 环境要求
 
-- JDK 17+
+- JDK 21+
 - Maven 3.9+
 - Docker & Docker Compose
 - 钉钉机器人应用 或 企业微信应用
@@ -182,7 +182,7 @@ public class MyNewTool implements ToolProvider {
 
 | 层级 | 技术 | 说明 |
 |------|------|------|
-| 语言 | Java 17 | LTS |
+| 语言 | Java 21 | LTS |
 | 框架 | Spring Boot 3.2 | 模块化单体 |
 | 解耦 | Spring Events | 内部事件总线 |
 | 数据库 | PostgreSQL 16 + pgvector | 对话记录 + 向量检索 |
