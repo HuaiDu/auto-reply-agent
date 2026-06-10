@@ -100,6 +100,30 @@ public class RedisMemoryStore implements MemoryService {
     }
 
     /**
+     * 获取会话摘要。
+     *
+     * @param sessionId 会话 ID
+     * @return 摘要文本，无摘要返回 null
+     */
+    @Override
+    public String getSummary(String sessionId) {
+        String key = "session:" + sessionId + ":summary";
+        return redisTemplate.opsForValue().get(key);
+    }
+
+    /**
+     * 保存会话摘要。
+     *
+     * @param sessionId 会话 ID
+     * @param summary   摘要文本
+     */
+    @Override
+    public void saveSummary(String sessionId, String summary) {
+        String key = "session:" + sessionId + ":summary";
+        redisTemplate.opsForValue().set(key, summary, ttlMinutes, TimeUnit.MINUTES);
+    }
+
+    /**
      * 追加消息到会话上下文尾部。
      *
      * <p>操作序列（原子性由 Redis 单线程模型保证）：

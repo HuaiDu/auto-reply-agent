@@ -9,8 +9,10 @@ import com.autoreplay.core.intent.IntentEngine;
 import com.autoreplay.core.intent.IntentResult;
 import com.autoreplay.core.reply.ReplyGenerator;
 import com.autoreplay.core.security.ContentFilter;
+import com.autoreplay.memory.ContextTrimmer;
 import com.autoreplay.memory.MemoryService;
 import com.autoreplay.memory.PgMemoryStore;
+import com.autoreplay.memory.TrimResult;
 import com.autoreplay.memory.entity.Message;
 import com.autoreplay.tool.dispatcher.ToolDispatcher;
 import com.autoreplay.tool.spi.ToolResult;
@@ -31,15 +33,18 @@ import java.util.Map;
  *
  * <p>消费 Controller 层发布的 {@link MessageReceivedEvent}，按序执行完整的消息处理管线：
  * <ol>
- *   <li><b>消息路由</b> — 白名单校验 + 令牌桶限流，拦截非法/超频请求</li>
- *   <li><b>记忆写入</b> — 将用户消息同时存入 Redis（短期）和 PostgreSQL（长期）</li>
- *   <li><b>内容安全</b> — 敏感词过滤，命中则丢弃不回复</li>
- *   <li><b>上下文加载</b> — 从 Redis 读取最近 N 轮对话作为 LLM 上下文</li>
- *   <li><b>意图识别</b> — 调用 LLM，传入 ToolRegistry 中所有可用工具定义做 Function Calling</li>
- *   <li><b>工具调度</b> — 若 LLM 判定需要调用工具，通过 ToolDispatcher 执行（含超时+重试）</li>
- *   <li><b>回复生成</b> — 将工具执行结果注入 Prompt，生成拟人化中文回复</li>
- *   <li><b>记忆持久化</b> — Agent 回复写回 Redis + PostgreSQL，形成完整对话链</li>
- *   <li><b>平台推送</b> — 根据消息 platform 字段自动选择钉钉/微信适配器推送回复</li>
+ *   <li><b>消息路由</b> — 白名单校验 + 令牌桶限流</li>
+ *   <li><b>记忆写入</b> — 用户消息存入 Redis + PostgreSQL</li>
+ *   <li><b>内容安全</b> — 敏感词过滤</li>
+ *   <li><b>上下文加载 + 摘要压缩</b> — 从 Redis 读取历史 + 已有摘要，
+ *       通过 {@link ContextTrimmer#trimWithSummary} 执行滑动窗口裁剪，
+ *       超出窗口的旧消息由 LLM 压缩为摘要，窗口内消息保持完整</li>
+ *   <li><b>意图识别</b> — LLM Function Calling（含摘要 + 工具列表）</li>
+ *   <li><b>工具调度</b> — ToolDispatcher 执行（超时+重试）</li>
+ *   <li><b>回复生成</b> — 工具结果注入 Prompt，拟人化中文回复</li>
+ *   <li><b>摘要持久化</b> — 新生成的摘要写回 Redis</li>
+ *   <li><b>记忆持久化</b> — Agent 回复写回 Redis + PostgreSQL</li>
+ *   <li><b>平台推送</b> — 按 platform 选择钉钉/微信适配器</li>
  * </ol>
  *
  * <p>通过 {@code @Async} 异步执行，避免阻塞 Webhook 的 HTTP 响应。
@@ -56,6 +61,7 @@ public class CoreEventHandler {
     private final MemoryService memoryService;
     private final PgMemoryStore pgMemoryStore;
     private final ContentFilter contentFilter;
+    private final ContextTrimmer contextTrimmer;
     private final List<MessageAdapter> messageAdapters;
     private final MessageRouter messageRouter;
 
@@ -65,6 +71,7 @@ public class CoreEventHandler {
                             MemoryService memoryService,
                             PgMemoryStore pgMemoryStore,
                             ContentFilter contentFilter,
+                            ContextTrimmer contextTrimmer,
                             List<MessageAdapter> messageAdapters,
                             MessageRouter messageRouter) {
         this.intentEngine = intentEngine;
@@ -73,6 +80,7 @@ public class CoreEventHandler {
         this.memoryService = memoryService;
         this.pgMemoryStore = pgMemoryStore;
         this.contentFilter = contentFilter;
+        this.contextTrimmer = contextTrimmer;
         this.messageAdapters = messageAdapters;
         this.messageRouter = messageRouter;
     }
@@ -98,11 +106,9 @@ public class CoreEventHandler {
     /**
      * 消息处理主入口 —— 异步消费 {@link MessageReceivedEvent}。
      *
-     * <p>这是整个 Agent 的核心管线，严格按 9 步顺序执行。
-     * 任一步骤拦截（路由拒绝 / 敏感词命中）则提前 return，不消耗 LLM Token。
-     *
-     * <p>{@code @Async} 确保 HTTP 响应快速返回 200，
-     * LLM 调用（可能耗时 5-10s）在独立线程池中完成。
+     * <p>严格按 10 步顺序执行。任一步骤拦截则提前 return。
+     * 新增「摘要压缩」步骤：长对话自动调用 LLM 将旧消息压缩为摘要，
+     * 避免 Token 溢出同时保留关键上下文，防止 Agent「痴呆」。
      *
      * @param event 包含标准化 {@link MessageDTO} 的消息事件
      */
@@ -136,11 +142,22 @@ public class CoreEventHandler {
             return;
         }
 
-        // 4. 加载上下文
+        // 4. 加载上下文 + 滑动窗口摘要压缩
         List<Message> context = memoryService.getContext(msg.getConversationId());
-        List<Map<String, String>> history = convertToHistory(context);
+        String existingSummary = memoryService.getSummary(msg.getConversationId());
+        TrimResult trimmed = contextTrimmer.trimWithSummary(context, existingSummary);
 
-        // 5. 意图识别（传入可用工具列表供 LLM 做 Function Calling）
+        // 构建 LLM 用的历史列表：摘要作为 system 消息前置
+        List<Map<String, String>> history = new ArrayList<>();
+        if (trimmed.hasSummary()) {
+            Map<String, String> summaryEntry = new HashMap<>();
+            summaryEntry.put("role", "system");
+            summaryEntry.put("content", "[历史对话摘要]\n" + trimmed.getSummary());
+            history.add(summaryEntry);
+        }
+        history.addAll(convertToHistory(trimmed.getRecentMessages()));
+
+        // 5. 意图识别（传入可用工具列表 + 含摘要的上下文）
         List<Map<String, Object>> availableTools = toolDispatcher.getAvailableTools();
         IntentResult intent = intentEngine.classify(
                 msg.getContent(), history, availableTools);
@@ -156,11 +173,16 @@ public class CoreEventHandler {
                     : "工具执行失败: " + tr.getErrorMessage();
         }
 
-        // 7. 生成回复
+        // 7. 生成回复（含摘要的上下文）
         String replyContent = replyGenerator.generate(
                 msg.getContent(), toolResult, history);
 
-        // 8. 保存 Agent 回复到记忆
+        // 8. 持久化新的摘要（如果有更新）
+        if (trimmed.isSummaryUpdated() && trimmed.hasSummary()) {
+            memoryService.saveSummary(msg.getConversationId(), trimmed.getSummary());
+        }
+
+        // 9. 保存 Agent 回复到记忆
         Message agentMsg = Message.builder()
                 .sessionId(msg.getConversationId())
                 .role("agent")
@@ -171,7 +193,7 @@ public class CoreEventHandler {
         memoryService.append(msg.getConversationId(), agentMsg);
         pgMemoryStore.save(agentMsg);
 
-        // 9. 推送回复（按平台选择适配器）
+        // 10. 推送回复（按平台选择适配器）
         ReplyDTO reply = ReplyDTO.builder()
                 .conversationId(msg.getConversationId())
                 .receiverId(msg.getSenderId())
@@ -179,9 +201,9 @@ public class CoreEventHandler {
                 .build();
         getAdapter(msg.getPlatform()).sendReply(reply);
 
-        log.info("Message processed: session={}, intent={}, tool={}",
+        log.info("Message processed: session={}, intent={}, tool={}, summaryUpdated={}",
                 msg.getConversationId(), intent.getIntentType(),
-                intent.getSuggestedTool());
+                intent.getSuggestedTool(), trimmed.isSummaryUpdated());
     }
 
     private List<Map<String, String>> convertToHistory(List<Message> context) {

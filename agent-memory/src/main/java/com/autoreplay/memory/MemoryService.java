@@ -18,4 +18,10 @@ public interface MemoryService {
 
     /** 获取指定轮数上下文 */
     List<Message> getContext(String sessionId, int maxRounds);
+
+    /** 获取会话的对话摘要（滑动窗口之前的压缩内容） */
+    String getSummary(String sessionId);
+
+    /** 保存会话的对话摘要 */
+    void saveSummary(String sessionId, String summary);
 }
