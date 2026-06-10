@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: auto-replay-agent
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/auto_replay}
+    username: ${DB_USER:agent}
+    password: ${DB_PASSWORD:agent123}
+    driver-class-name: org.postgresql.Driver
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+server:
+  port: ${SERVER_PORT:8080}
+
+# ---- 应用自定义配置 ----
+app:
+  dingtalk:
+    app-key: ${DINGTALK_APP_KEY:}
+    app-secret: ${DINGTALK_APP_SECRET:}
+    webhook-token: ${DINGTALK_WEBHOOK_TOKEN:}
+    aes-key: ${DINGTALK_AES_KEY:}
+  llm:
+    provider: ${LLM_PROVIDER:claude}
+    timeout-seconds: ${LLM_TIMEOUT_SECONDS:10}
+    claude:
+      api-key: ${CLAUDE_API_KEY:}
+      model: ${CLAUDE_MODEL:claude-opus-4-8}
+    qianwen:
+      api-key: ${QIANWEN_API_KEY:}
+      model: ${QIANWEN_MODEL:qwen-max}
+  security:
+    whitelist-enabled: ${WHITELIST_ENABLED:true}
+    whitelist-users: {}
+    rate-limit-per-minute: ${RATE_LIMIT_PER_MINUTE:30}
+    content-filter-enabled: true
+    sensitive-words: {}
+  tool:
+    timeout-seconds: ${TOOL_TIMEOUT_SECONDS:15}
+    max-retries: 2
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+  memory:
+    redis-ttl-minutes: 30
+    max-tokens: 4000
