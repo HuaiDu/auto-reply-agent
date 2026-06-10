@@ -37,14 +37,16 @@ public class IntentEngine {
     }
 
     public IntentResult classify(String userMessage,
-                                  List<Map<String, String>> history) {
-        log.debug("Classifying intent for: {}", userMessage);
+                                  List<Map<String, String>> history,
+                                  List<Map<String, Object>> availableTools) {
+        log.debug("Classifying intent for: {}, tools available: {}",
+                userMessage, availableTools.size());
         LLMResponse response = llmProvider.chat(
-                INTENT_PROMPT, history, userMessage, List.of());
+                INTENT_PROMPT, history, userMessage, availableTools);
 
         if (response.isFunctionCall()) {
             return IntentResult.builder()
-                    .intentType("APPROVAL")
+                    .intentType(intentFromTool(response.getFunctionName()))
                     .confidence(0.9)
                     .needTool(true)
                     .suggestedTool(response.getFunctionName())
@@ -58,6 +60,18 @@ public class IntentEngine {
                 .confidence(0.7)
                 .needTool(false)
                 .build();
+    }
+
+    /** 从工具名推导意图类型 */
+    private String intentFromTool(String toolName) {
+        if (toolName == null) return "CHITCHAT";
+        if (toolName.contains("leave") || toolName.contains("approval"))
+            return "APPROVAL";
+        if (toolName.contains("knowledge") || toolName.contains("search"))
+            return "FAQ";
+        if (toolName.contains("email") || toolName.contains("send"))
+            return "WORK_ORDER";
+        return "WORK_ORDER";
     }
 
     private String inferFromText(String message) {

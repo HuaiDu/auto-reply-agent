@@ -42,7 +42,7 @@ class IntentEngineTest {
     @Test
     void shouldDetectApprovalIntent() {
         IntentResult result = intentEngine.classify(
-                "我的请假审批到哪了？", List.of());
+                "我的请假审批到哪了？", List.of(), List.of());
         assertThat(result.getIntentType()).isEqualTo("APPROVAL");
         assertThat(result.isNeedTool()).isTrue();
         assertThat(result.getSuggestedTool()).isEqualTo("leave_query");
@@ -50,7 +50,7 @@ class IntentEngineTest {
 
     @Test
     void shouldDetectChitchatIntent() {
-        IntentResult result = intentEngine.classify("你好啊", List.of());
+        IntentResult result = intentEngine.classify("你好啊", List.of(), List.of());
         assertThat(result.getIntentType()).isEqualTo("CHITCHAT");
         assertThat(result.isNeedTool()).isFalse();
     }
@@ -58,21 +58,21 @@ class IntentEngineTest {
     @Test
     void shouldFallbackToTextInferenceForWorkOrder() {
         IntentResult result = intentEngine.classify(
-                "我要报修一个工单故障", List.of());
+                "我要报修一个工单故障", List.of(), List.of());
         assertThat(result.getIntentType()).isEqualTo("WORK_ORDER");
     }
 
     @Test
     void shouldFallbackToTextInferenceForEscalate() {
         IntentResult result = intentEngine.classify(
-                "转人工客服", List.of());
+                "转人工客服", List.of(), List.of());
         assertThat(result.getIntentType()).isEqualTo("ESCALATE");
     }
 
     @Test
     void shouldFallbackToTextInferenceForFaq() {
         IntentResult result = intentEngine.classify(
-                "请问公司加班政策是什么？", List.of());
+                "请问公司加班政策是什么？", List.of(), List.of());
         assertThat(result.getIntentType()).isEqualTo("FAQ");
     }
 }

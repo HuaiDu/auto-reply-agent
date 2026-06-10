@@ -1,5 +1,6 @@
 package com.autoreplay.adapter.dingtalk;
 
+import com.autoreplay.adapter.router.MessageRouter;
 import com.autoreplay.core.dto.MessageDTO;
 import com.autoreplay.core.event.MessageReceivedEvent;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,13 +19,16 @@ class DingTalkControllerTest {
 
     private DingTalkController controller;
     private DingTalkAdapter adapter;
+    private MessageRouter router;
     private ApplicationEventPublisher eventPublisher;
 
     @BeforeEach
     void setUp() {
         adapter = mock(DingTalkAdapter.class);
+        router = mock(MessageRouter.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
-        controller = new DingTalkController(adapter, eventPublisher);
+        when(router.shouldProcess(any())).thenReturn(true);
+        controller = new DingTalkController(adapter, router, eventPublisher);
     }
 
     @Test
@@ -52,6 +56,22 @@ class DingTalkControllerTest {
 
         assertThat(response.getStatusCode().value()).isEqualTo(403);
         assertThat(response.getBody().get("error")).isEqualTo("invalid signature");
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void shouldFilterRejectedMessage() {
+        when(adapter.verifySignature(any(), any(), any())).thenReturn(true);
+        when(adapter.parse(any())).thenReturn(MessageDTO.builder()
+                .messageId("m2").senderId("spammer").content("spam")
+                .timestamp(Instant.now()).build());
+        when(router.shouldProcess(any())).thenReturn(false);
+
+        ResponseEntity<Map<String, Object>> response = controller.handleWebhook(
+                "valid-sig", "1234567890",
+                "{\"msgId\":\"m2\",\"senderId\":\"spammer\",\"text\":{\"content\":\"spam\"}}");
+
+        assertThat(response.getBody().get("status")).isEqualTo("filtered");
         verify(eventPublisher, never()).publishEvent(any());
     }
 }
