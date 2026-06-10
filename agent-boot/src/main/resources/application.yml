@@ -31,6 +31,12 @@ app:
     app-secret: ${DINGTALK_APP_SECRET:}
     webhook-token: ${DINGTALK_WEBHOOK_TOKEN:}
     aes-key: ${DINGTALK_AES_KEY:}
+  wecom:
+    corp-id: ${WECOM_CORP_ID:}
+    token: ${WECOM_TOKEN:}
+    encoding-aes-key: ${WECOM_ENCODING_AES_KEY:}
+    agent-id: ${WECOM_AGENT_ID:}
+    secret: ${WECOM_SECRET:}
   llm:
     provider: ${LLM_PROVIDER:claude}
     timeout-seconds: ${LLM_TIMEOUT_SECONDS:10}
