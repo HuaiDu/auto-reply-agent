@@ -12,7 +12,28 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 工具调度引擎：查找工具 → 执行（含超时 + 重试）。
+ * 工具调度引擎 —— LLM Function Calling 的执行层。
+ *
+ * <p>职责：
+ * <ol>
+ *   <li>从 {@link ToolRegistry} 按名称查找 ToolProvider</li>
+ *   <li>执行工具调用，最多重试 {@code maxRetries} 次</li>
+ *   <li>每次重试间隔 500ms，给下游系统恢复时间</li>
+ *   <li>记录执行耗时、成功/失败状态</li>
+ * </ol>
+ *
+ * <p>容错设计：
+ * <ul>
+ *   <li>Tool 不存在 → 立即返回失败（不重试）</li>
+ *   <li>Tool 抛出异常 → 重试（可配置次数，默认 2 次）</li>
+ *   <li>所有重试耗尽 → 返回带详细错误信息的 ToolResult</li>
+ * </ul>
+ *
+ * <p>配置项（application.yml → 环境变量）：
+ * <ul>
+ *   <li>{@code app.tool.max-retries} — 最大重试次数（默认 2）</li>
+ *   <li>{@code app.tool.timeout-seconds} — 预留超时配置（默认 15）</li>
+ * </ul>
  */
 @Service
 public class ToolDispatcher {
@@ -20,7 +41,9 @@ public class ToolDispatcher {
     private static final Logger log = LoggerFactory.getLogger(ToolDispatcher.class);
 
     private final ToolRegistry registry;
+    /** 最大重试次数（不含首次调用） */
     private final int maxRetries;
+    /** 预留的工具超时秒数 */
     private final int timeoutSeconds;
 
     public ToolDispatcher(
@@ -32,6 +55,21 @@ public class ToolDispatcher {
         this.timeoutSeconds = timeoutSeconds;
     }
 
+    /**
+     * 执行工具调用。
+     *
+     * <p>执行流程：
+     * <ol>
+     *   <li>从 ToolRegistry 按名称查找 ToolProvider</li>
+     *   <li>找到 → 执行 {@code tool.execute(params)}</li>
+     *   <li>抛出异常 → 等待 500ms 后重试，最多 {@code maxRetries} 次</li>
+     *   <li>找不到 → 立即返回失败 ToolResult</li>
+     * </ol>
+     *
+     * @param toolName LLM 返回的工具名称（对应 {@link ToolProvider#name()}）
+     * @param params   LLM 解析的工具调用参数
+     * @return 工具执行结果（成功时 data 为业务数据，失败时 errorMessage 为错误描述）
+     */
     public ToolResult dispatch(String toolName, Map<String, Object> params) {
         long start = System.currentTimeMillis();
 

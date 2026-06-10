@@ -14,7 +14,21 @@ import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * Anthropic Claude API 封装。
+ * Anthropic Claude API 封装 —— 通过 Messages API 实现 Chat + Tool Use。
+ *
+ * <p>核心特性：
+ * <ul>
+ *   <li><b>Tool Use（Function Calling）</b>：将 ToolRegistry 中的工具定义转为
+ *       Anthropic tool 格式传给模型，模型自主决定是否调用以及调用哪个工具</li>
+ *   <li><b>超时降级</b>：HTTP 调用设置 10s 超时（可配置），超时返回友好提示文本，
+ *       不抛异常避免上层崩溃</li>
+ *   <li><b>响应解析</b>：区分 text 块和 tool_use 块，tool_use 块的 name/input 会
+ *       被提取为 functionName/functionParams 传回调用方</li>
+ *   <li><b>条件装配</b>：仅当 {@code app.llm.provider=claude} 时激活，
+ *       与 QianwenProvider 互斥</li>
+ * </ul>
+ *
+ * <p>API 参考：https://docs.anthropic.com/en/docs/messages
  */
 @Component
 @ConditionalOnProperty(name = "app.llm.provider", havingValue = "claude", matchIfMissing = true)
@@ -22,11 +36,16 @@ public class ClaudeProvider implements LLMProvider {
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeProvider.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** Anthropic Messages API 端点 */
     private static final String API_URL = "https://api.anthropic.com/v1/messages";
 
+    /** 从环境变量注入的 API Key（严禁硬编码） */
     private final String apiKey;
+    /** 模型版本，默认 claude-opus-4-8 */
     private final String model;
     private final RestTemplate restTemplate;
+    /** 单线程执行器，用于实现 HTTP 调用的超时控制 */
     private final ExecutorService executor;
 
     public ClaudeProvider(
@@ -39,6 +58,29 @@ public class ClaudeProvider implements LLMProvider {
         this.executor = Executors.newSingleThreadExecutor();
     }
 
+    /**
+     * 调用 Claude Messages API 进行对话或 Function Calling。
+     *
+     * <p>请求体结构：
+     * <pre>{@code
+     * {
+     *   "model": "claude-opus-4-8",
+     *   "max_tokens": 1024,
+     *   "system": "<systemPrompt>",
+     *   "messages": [{"role": "user/assistant", "content": "..."}],
+     *   "tools": [{"name": "...", "description": "...", "input_schema": {...}}]
+     * }
+     * }</pre>
+     *
+     * <p>超时策略：HTTP 调用最多等待 10s（{@code app.llm.timeout-seconds}），
+     * 超时返回 "正在处理您的请求，请稍候..."；异常返回 "抱歉，系统暂时遇到问题"。
+     *
+     * @param systemPrompt 系统级 Prompt（定义 Agent 角色和行为）
+     * @param history      历史对话上下文
+     * @param userMessage  当前用户消息
+     * @param functionDefs 可用工具函数定义（Tool Use schema），空列表表示无需工具
+     * @return LLM 响应，包含文本回复或 Function Call 指令
+     */
     @Override
     public LLMResponse chat(String systemPrompt,
                             List<Map<String, String>> history,

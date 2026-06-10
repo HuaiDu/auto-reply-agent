@@ -10,13 +10,24 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 拟人化回复生成器。
+ * 拟人化回复生成器 —— 将用户消息 + 工具执行结果 + 历史上下文组合为自然的中文回复。
+ *
+ * <p>工作方式：
+ * <ol>
+ *   <li>构建上下文 Prompt：用户消息 + 工具查询结果（如有）</li>
+ *   <li>通过 LLM 将结构化数据转换为 3-5 句自然中文</li>
+ *   <li>回复风格：友好、专业、可执行（告知用户下一步预期）</li>
+ * </ol>
+ *
+ * <p>当 Tool 返回空结果时，直接以闲聊/FAQ 模式回复，
+ * 不强行注入不存在的数据。
  */
 @Service
 public class ReplyGenerator {
 
     private static final Logger log = LoggerFactory.getLogger(ReplyGenerator.class);
 
+    /** 回复风格 System Prompt —— 控制 LLM 输出的语气、长度、语言 */
     private static final String REPLY_PROMPT = """
             You are a helpful, warm, and professional enterprise assistant.
             Your tone should be:
@@ -33,6 +44,23 @@ public class ReplyGenerator {
         this.llmProvider = llmProvider;
     }
 
+    /**
+     * 生成自然语言回复。
+     *
+     * <p>Prompt 结构：
+     * <pre>
+     * 用户消息: {userMessage}
+     *
+     * 系统查询结果: {toolResult}    ← 仅当 toolResult 非空时注入
+     *
+     * 请根据以上查询结果，生成一个自然、有帮助的回复。
+     * </pre>
+     *
+     * @param userMessage 用户原始消息
+     * @param toolResult  Tool 执行返回的数据（可为 null 或空串，表示无需工具）
+     * @param history     历史对话上下文
+     * @return 拟人化中文回复文本
+     */
     public String generate(String userMessage, String toolResult,
                            List<Map<String, String>> history) {
         String prompt = buildPrompt(userMessage, toolResult);

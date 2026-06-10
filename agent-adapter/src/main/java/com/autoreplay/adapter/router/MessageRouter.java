@@ -10,7 +10,31 @@ import java.util.Collections;
 import java.util.Set;
 
 /**
- * 消息路由器：白名单过滤 + 限流 + 垃圾消息拦截。
+ * 消息路由器 —— 白名单过滤 + 令牌桶限流的双层防护。
+ *
+ * <p>两层过滤按序执行：
+ * <ol>
+ *   <li><b>白名单校验</b>（可配置开关）
+ *     <ul>
+ *       <li>开关关闭 → 跳过白名单，所有用户可访问</li>
+ *       <li>白名单为空 → 视为不限制，所有用户可访问</li>
+ *       <li>白名单有值 → 仅白名单内用户的 senderId 可通过</li>
+ *     </ul>
+ *   </li>
+ *   <li><b>令牌桶限流</b>（由 {@link RateLimiter} 实现）
+ *     <ul>
+ *       <li>每用户每分钟 N 次（默认 30 次）</li>
+ *       <li>超频请求直接拒绝，返回 false</li>
+ *     </ul>
+ *   </li>
+ * </ol>
+ *
+ * <p>配置项：
+ * <ul>
+ *   <li>{@code app.security.whitelist-enabled} — 是否启用白名单（默认 true）</li>
+ *   <li>{@code app.security.whitelist-users} — 白名单用户 ID 集合</li>
+ *   <li>{@code app.security.rate-limit-per-minute} — 每分钟请求上限（默认 30）</li>
+ * </ul>
  */
 @Component
 public class MessageRouter {
@@ -31,7 +55,12 @@ public class MessageRouter {
     }
 
     /**
-     * 判断是否应该处理此消息。
+     * 双层过滤：白名单 → 限流。
+     *
+     * <p>任一层拦截即返回 false，调用方应丢弃该消息。
+     *
+     * @param msg 标准化消息对象
+     * @return true 表示放行，false 表示拦截
      */
     public boolean shouldProcess(MessageDTO msg) {
         // 1. 白名单校验
