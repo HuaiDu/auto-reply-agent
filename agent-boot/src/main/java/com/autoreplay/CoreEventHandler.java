@@ -116,10 +116,11 @@ public class CoreEventHandler {
     @EventListener
     public void handleMessage(MessageReceivedEvent event) {
         MessageDTO msg = event.getMessage();
-        log.info("Processing message: session={}, sender={}",
-                msg.getConversationId(), msg.getSenderId());
+        try {
+            log.info("Processing message: session={}, sender={}",
+                    msg.getConversationId(), msg.getSenderId());
 
-        // 1. 消息路由：白名单 + 限流
+            // 1. 消息路由：白名单 + 限流
         if (!messageRouter.shouldProcess(msg)) {
             log.info("Message rejected by router: sender={}", msg.getSenderId());
             return;
@@ -204,6 +205,16 @@ public class CoreEventHandler {
         log.info("Message processed: session={}, intent={}, tool={}, summaryUpdated={}",
                 msg.getConversationId(), intent.getIntentType(),
                 intent.getSuggestedTool(), trimmed.isSummaryUpdated());
+
+        } catch (Exception e) {
+            log.error("Unhandled exception in message pipeline: "
+                    + "session={}, sender={}, content={}",
+                    msg.getConversationId(), msg.getSenderId(),
+                    msg.getContent() != null
+                            ? msg.getContent().substring(0,
+                                    Math.min(200, msg.getContent().length()))
+                            : "<null>", e);
+        }
     }
 
     private List<Map<String, String>> convertToHistory(List<Message> context) {
