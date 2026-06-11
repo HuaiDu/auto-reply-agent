@@ -24,8 +24,7 @@ import java.util.concurrent.*;
  *       不抛异常避免上层崩溃</li>
  *   <li><b>响应解析</b>：区分 text 块和 tool_use 块，tool_use 块的 name/input 会
  *       被提取为 functionName/functionParams 传回调用方</li>
- *   <li><b>条件装配</b>：仅当 {@code app.llm.provider=claude} 时激活，
- *       与 QianwenProvider 互斥</li>
+ *   <li><b>条件装配</b>：仅当 {@code app.llm.provider=claude} 时激活</li>
  * </ul>
  *
  * <p>API 参考：https://docs.anthropic.com/en/docs/messages

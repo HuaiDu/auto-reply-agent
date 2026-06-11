@@ -80,14 +80,13 @@ WECOM_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
 ### LLM 配置
 
 ```bash
-LLM_PROVIDER=claude             # claude | qianwen
+LLM_PROVIDER=claude             # 当前已实现: claude
 CLAUDE_API_KEY=sk-ant-xxxxxxxxx
 CLAUDE_MODEL=claude-opus-4-8
 LLM_TIMEOUT_SECONDS=10
 LLM_MAX_TOKENS=1024
 MEMORY_MAX_TOKENS=4000
-# 或使用通义千问
-# LLM_PROVIDER=qianwen
+# 通义千问配置项已预留；需要新增 QianwenProvider 后再启用
 # QIANWEN_API_KEY=sk-xxxxxxxxx
 # QIANWEN_MODEL=qwen-max
 ```
@@ -101,7 +100,7 @@ MEMORY_MAX_TOKENS=4000
 ```
 auto-replay-agent/
 ├── agent-boot/         # 启动模块，Spring Boot 主类 + 事件编排
-├── agent-adapter/      # 消息接入层（钉钉 + 微信适配器 + 路由 + 限流）
+├── agent-adapter/      # 消息接入层（钉钉 + 企业微信适配器 + 路由 + 限流）
 ├── agent-core/         # 核心引擎（LLM Provider + 意图识别 + 回复生成 + DTO）
 ├── agent-tool/         # 工具调度框架 + 3 个示例 Tools
 ├── agent-memory/       # 记忆管理（Redis 短期 + PostgreSQL 长期 + 裁剪）
@@ -119,17 +118,17 @@ auto-replay-agent/
 | 功能 | 说明 |
 |------|------|
 | **双平台接入** | 钉钉 + 企业微信，统一 `MessageAdapter` SPI |
-| **消息路由** | 实时监听 Webhook，白名单过滤 + 令牌桶限流 + 垃圾消息拦截 |
+| **消息路由** | 实时监听 Webhook，白名单过滤 + 内存令牌桶限流；内容安全由敏感词过滤处理 |
 | **意图识别** | LLM 分类为 FAQ / 工单 / 审批 / 转人工 / 闲聊，含关键词兜底 |
 | **Function Calling** | LLM 从 ToolRegistry 获取可用工具列表，自主决策调用 |
-| **工具插件化** | 新增工具只需实现 `ToolProvider` 接口 + `@Component` 注解，零配置注册 |
+| **工具插件化** | 新增工具只需实现 `ToolProvider` 接口 + `@Component` 注解，零配置注册；内置请假查询当前为 Mock 示例 |
 | **上下文记忆** | Redis 短期记忆（30min TTL）+ PostgreSQL 长期持久化 + Token 预算裁剪 |
 | **内容安全** | 敏感词过滤 + 超时降级（LLM 10s / Tool 15s） |
 
 ## 🏗️ 架构
 
 ```
-钉钉/微信 Webhook → Adapter (验签/解密/解析)
+钉钉/企业微信 Webhook → Adapter (验签/解密/解析)
                      ↓
                 MessageRouter (白名单 + 限流)
                      ↓
@@ -188,11 +187,11 @@ public class MyNewTool implements ToolProvider {
 | 语言 | Java 21 | LTS |
 | 框架 | Spring Boot 3.2 | 模块化单体 |
 | 解耦 | Spring Events | 内部事件总线 |
-| 数据库 | PostgreSQL 16 + pgvector | 对话记录 + 向量检索 |
-| 缓存 | Redis 7 | 会话上下文 + 限流计数 |
-| LLM | Claude / 通义千问 | Function Calling 支持 |
+| 数据库 | PostgreSQL 16 | 对话记录 + 知识库全文检索 |
+| 缓存 | Redis 7 | 会话上下文 + 摘要缓存 |
+| LLM | Claude | Function Calling 支持；通义千问配置预留，Provider 待实现 |
 | 构建 | Maven 3.9+ | 多模块管理 |
-| 部署 | Docker + AWS | EC2 + RDS + ElastiCache |
+| 部署 | Docker | 本地 Compose 依赖 PostgreSQL + Redis |
 | CI/CD | GitHub Actions | 自动构建 + 测试 |
 
 ## 📖 文档

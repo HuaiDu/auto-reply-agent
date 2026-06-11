@@ -14,7 +14,7 @@ import java.util.Map;
  *
  * <p>采用双路径策略保障可用性：
  * <ol>
- *   <li><b>LLM 路径</b>（高精度）— 调用 Claude/通义千问，传入完整历史上下文和可用工具列表，
+ *   <li><b>LLM 路径</b>（高精度）— 调用当前配置的 LLM Provider，传入完整历史上下文和可用工具列表，
  *       由 LLM 判定意图标签并决定是否调用 Tool（Function Calling）。</li>
  *   <li><b>规则路径</b>（兜底）— 当 LLM 未返回 Function Call 时，回退到中文关键词匹配，
  *       覆盖 APPROVAL / WORK_ORDER / ESCALATE / FAQ / CHITCHAT 五个类别。</li>

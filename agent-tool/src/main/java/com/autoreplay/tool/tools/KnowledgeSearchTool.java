@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 知识库全文检索 Tool（pgvector 相似度搜索）。
+ * 知识库全文检索 Tool（PostgreSQL full-text search + ILIKE 兜底）。
  */
 @Component
 public class KnowledgeSearchTool implements ToolProvider {
