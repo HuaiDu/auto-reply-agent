@@ -47,15 +47,28 @@ public class ClaudeProvider implements LLMProvider {
     private final RestTemplate restTemplate;
     /** 单线程执行器，用于实现 HTTP 调用的超时控制 */
     private final ExecutorService executor;
+    /** 熔断器，防止持续故障时每次都等待超时 */
+    private final SimpleCircuitBreaker circuitBreaker;
+    /** 最大重试次数（不含首次调用，默认 3） */
+    private final int maxRetries;
+    /** 退避基准间隔（毫秒） */
+    private final long retryBackoffMs;
 
     public ClaudeProvider(
             @Value("${app.llm.claude.api-key}") String apiKey,
             @Value("${app.llm.claude.model:claude-opus-4-8}") String model,
-            @Value("${app.llm.timeout-seconds:10}") int timeoutSeconds) {
+            @Value("${app.llm.timeout-seconds:10}") int timeoutSeconds,
+            @Value("${app.llm.max-retries:3}") int maxRetries,
+            @Value("${app.llm.retry-backoff-ms:1000}") long retryBackoffMs,
+            @Value("${app.llm.circuit-breaker.failure-threshold:5}") int cbFailureThreshold,
+            @Value("${app.llm.circuit-breaker.cooldown-seconds:30}") int cbCooldownSeconds) {
         this.apiKey = apiKey;
         this.model = model;
+        this.maxRetries = maxRetries;
+        this.retryBackoffMs = retryBackoffMs;
         this.restTemplate = new RestTemplate();
         this.executor = Executors.newSingleThreadExecutor();
+        this.circuitBreaker = new SimpleCircuitBreaker(cbFailureThreshold, cbCooldownSeconds);
     }
 
     /**
@@ -72,8 +85,15 @@ public class ClaudeProvider implements LLMProvider {
      * }
      * }</pre>
      *
-     * <p>超时策略：HTTP 调用最多等待 10s（{@code app.llm.timeout-seconds}），
-     * 超时返回 "正在处理您的请求，请稍候..."；异常返回 "抱歉，系统暂时遇到问题"。
+     * <p>容错策略：
+     * <ul>
+     *   <li><b>熔断</b>：连续 {@code app.llm.circuit-breaker.failure-threshold} 次失败后
+     *       打开熔断，直接返回友好提示，不等待超时</li>
+     *   <li><b>重试</b>：指数退避，间隔 = backoffMs * 2^attempt（1s → 2s → 4s），
+     *       最多 {@code app.llm.max-retries} 次</li>
+     *   <li><b>超时</b>：HTTP 调用最多等待 {@code app.llm.timeout-seconds} 秒</li>
+     *   <li><b>降级</b>：所有重试耗尽 / 熔断打开 → 返回友好提示文本，不抛异常</li>
+     * </ul>
      *
      * @param systemPrompt 系统级 Prompt（定义 Agent 角色和行为）
      * @param history      历史对话上下文
@@ -89,6 +109,57 @@ public class ClaudeProvider implements LLMProvider {
 
         long start = System.currentTimeMillis();
 
+        // 熔断器快速失败
+        if (!circuitBreaker.allowRequest()) {
+            log.warn("Circuit breaker open, fast-failing LLM call");
+            return LLMResponse.builder()
+                    .content("系统繁忙，请稍后再试。")
+                    .durationMs(System.currentTimeMillis() - start)
+                    .build();
+        }
+
+        Map<String, Object> requestBody = buildRequestBody(systemPrompt, history, userMessage, functionDefs);
+
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            try {
+                String response = callWithTimeout(requestBody);
+                circuitBreaker.recordSuccess();
+                return parseResponse(response, start);
+            } catch (TimeoutException e) {
+                log.warn("LLM timeout, attempt {}/{}", attempt + 1, maxRetries + 1);
+                if (attempt == maxRetries) {
+                    circuitBreaker.recordFailure();
+                    return LLMResponse.builder()
+                            .content("正在处理您的请求，请稍候...")
+                            .durationMs(System.currentTimeMillis() - start)
+                            .build();
+                }
+                sleepBackoff(attempt);
+            } catch (Exception e) {
+                log.error("LLM error, attempt {}/{}", attempt + 1, maxRetries + 1, e);
+                if (attempt == maxRetries) {
+                    circuitBreaker.recordFailure();
+                    return LLMResponse.builder()
+                            .content("抱歉，系统暂时遇到问题，请稍后再试。")
+                            .durationMs(System.currentTimeMillis() - start)
+                            .build();
+                }
+                sleepBackoff(attempt);
+            }
+        }
+
+        // Unreachable，但编译器需要
+        circuitBreaker.recordFailure();
+        return LLMResponse.builder()
+                .content("抱歉，系统暂时遇到问题，请稍后再试。")
+                .durationMs(System.currentTimeMillis() - start)
+                .build();
+    }
+
+    private Map<String, Object> buildRequestBody(String systemPrompt,
+                                                  List<Map<String, String>> history,
+                                                  String userMessage,
+                                                  List<Map<String, Object>> functionDefs) {
         Map<String, Object> requestBody = new LinkedHashMap<>();
         requestBody.put("model", model);
         requestBody.put("max_tokens", 1024);
@@ -105,21 +176,19 @@ public class ClaudeProvider implements LLMProvider {
             requestBody.put("tools", functionDefs);
         }
 
+        return requestBody;
+    }
+
+    /**
+     * 指数退避等待。基准间隔 * 2^attempt。
+     * 例如基准 1000ms：attempt 0 → 1s, attempt 1 → 2s, attempt 2 → 4s。
+     */
+    private void sleepBackoff(int attempt) {
         try {
-            String response = callWithTimeout(requestBody);
-            return parseResponse(response, start);
-        } catch (TimeoutException e) {
-            log.warn("Claude API timeout");
-            return LLMResponse.builder()
-                    .content("正在处理您的请求，请稍候...")
-                    .durationMs(System.currentTimeMillis() - start)
-                    .build();
-        } catch (Exception e) {
-            log.error("Claude API error", e);
-            return LLMResponse.builder()
-                    .content("抱歉，系统暂时遇到问题，请稍后再试。")
-                    .durationMs(System.currentTimeMillis() - start)
-                    .build();
+            long sleepMs = retryBackoffMs * (1L << attempt);
+            Thread.sleep(sleepMs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
