@@ -90,12 +90,16 @@ public class ToolDispatcher {
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             Future<ToolResult> future = null;
             try {
-                log.info("Executing tool: {}, attempt: {}/{}",
-                        toolName, attempt + 1, maxRetries + 1);
+                log.info("Executing tool: {}, attempt: {}/{}, params={}",
+                        toolName, attempt + 1, maxRetries + 1,
+                        summarizeParams(params));
                 future = executor.submit(() -> tool.execute(params));
                 ToolResult result = future.get(timeoutSeconds, TimeUnit.SECONDS);
-                log.info("Tool {} completed: success={}, duration={}ms",
-                        toolName, result.isSuccess(), result.getDurationMs());
+                log.info("Tool completed: name={}, success={}, durationMs={}, "
+                                + "dataPreview={}, error={}",
+                        toolName, result.isSuccess(), result.getDurationMs(),
+                        truncate(result.getData(), 120),
+                        truncate(result.getErrorMessage(), 120));
                 return result;
             } catch (TimeoutException e) {
                 if (future != null) {
@@ -146,5 +150,21 @@ public class ToolDispatcher {
     @PreDestroy
     public void shutdown() {
         executor.shutdownNow();
+    }
+
+    private String summarizeParams(Map<String, Object> params) {
+        if (params == null || params.isEmpty()) {
+            return "{}";
+        }
+        return truncate(params.toString(), 300);
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null) {
+            return "<null>";
+        }
+        return value.length() <= maxLength
+                ? value
+                : value.substring(0, maxLength) + "...";
     }
 }

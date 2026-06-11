@@ -165,7 +165,9 @@ public class CoreEventHandler {
 
         // 6. 工具调用（如果需要）
         String toolResult = "";
+        List<String> invokedTools = new ArrayList<>();
         if (intent.isNeedTool() && intent.getSuggestedTool() != null) {
+            invokedTools.add(intent.getSuggestedTool());
             ToolResult tr = toolDispatcher.dispatch(
                     intent.getSuggestedTool(),
                     intent.getToolParams() != null
@@ -205,6 +207,13 @@ public class CoreEventHandler {
         log.info("Message processed: session={}, intent={}, tool={}, summaryUpdated={}",
                 msg.getConversationId(), intent.getIntentType(),
                 intent.getSuggestedTool(), trimmed.isSummaryUpdated());
+        log.info("Message observability: session={}, platform={}, sender={}, "
+                        + "intent={}, invokedTools={}, historyMessages={}, "
+                        + "summaryUpdated={}, replyLength={}",
+                msg.getConversationId(), msg.getPlatform(), msg.getSenderId(),
+                intent.getIntentType(), invokedTools, history.size(),
+                trimmed.isSummaryUpdated(),
+                replyContent != null ? replyContent.length() : 0);
 
         } catch (Exception e) {
             log.error("Unhandled exception in message pipeline: "

@@ -119,10 +119,12 @@ public class ClaudeProvider implements LLMProvider {
         // 熔断器快速失败
         if (!circuitBreaker.allowRequest()) {
             log.warn("Circuit breaker open, fast-failing LLM call");
-            return LLMResponse.builder()
+            LLMResponse fallback = LLMResponse.builder()
                     .content("系统繁忙，请稍后再试。")
                     .durationMs(System.currentTimeMillis() - start)
                     .build();
+            logUsage("circuit_open", fallback);
+            return fallback;
         }
 
         Map<String, Object> requestBody = buildRequestBody(systemPrompt, history, userMessage, functionDefs);
@@ -131,25 +133,31 @@ public class ClaudeProvider implements LLMProvider {
             try {
                 String response = callWithTimeout(requestBody);
                 circuitBreaker.recordSuccess();
-                return parseResponse(response, start);
+                LLMResponse parsed = parseResponse(response, start);
+                logUsage("success", parsed);
+                return parsed;
             } catch (TimeoutException e) {
                 log.warn("LLM timeout, attempt {}/{}", attempt + 1, maxRetries + 1);
                 if (attempt == maxRetries) {
                     circuitBreaker.recordFailure();
-                    return LLMResponse.builder()
+                    LLMResponse fallback = LLMResponse.builder()
                             .content("正在处理您的请求，请稍候...")
                             .durationMs(System.currentTimeMillis() - start)
                             .build();
+                    logUsage("timeout_fallback", fallback);
+                    return fallback;
                 }
                 sleepBackoff(attempt);
             } catch (Exception e) {
                 log.error("LLM error, attempt {}/{}", attempt + 1, maxRetries + 1, e);
                 if (attempt == maxRetries) {
                     circuitBreaker.recordFailure();
-                    return LLMResponse.builder()
+                    LLMResponse fallback = LLMResponse.builder()
                             .content("抱歉，系统暂时遇到问题，请稍后再试。")
                             .durationMs(System.currentTimeMillis() - start)
                             .build();
+                    logUsage("error_fallback", fallback);
+                    return fallback;
                 }
                 sleepBackoff(attempt);
             }
@@ -157,10 +165,12 @@ public class ClaudeProvider implements LLMProvider {
 
         // Unreachable，但编译器需要
         circuitBreaker.recordFailure();
-        return LLMResponse.builder()
+        LLMResponse fallback = LLMResponse.builder()
                 .content("抱歉，系统暂时遇到问题，请稍后再试。")
                 .durationMs(System.currentTimeMillis() - start)
                 .build();
+        logUsage("unexpected_fallback", fallback);
+        return fallback;
     }
 
     private Map<String, Object> buildRequestBody(String systemPrompt,
@@ -223,6 +233,14 @@ public class ClaudeProvider implements LLMProvider {
     @PreDestroy
     public void shutdown() {
         executor.shutdownNow();
+    }
+
+    private void logUsage(String status, LLMResponse response) {
+        log.info("LLM call completed: provider={}, model={}, status={}, "
+                        + "tokens={}, durationMs={}, functionCall={}, functionName={}",
+                providerName(), model, status, response.getTokenUsage(),
+                response.getDurationMs(), response.isFunctionCall(),
+                response.getFunctionName());
     }
 
     private LLMResponse parseResponse(String responseBody, long start) {
