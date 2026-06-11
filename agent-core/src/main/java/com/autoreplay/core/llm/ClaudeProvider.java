@@ -51,6 +51,10 @@ public class ClaudeProvider implements LLMProvider {
     private final SimpleCircuitBreaker circuitBreaker;
     /** 最大重试次数（不含首次调用，默认 3） */
     private final int maxRetries;
+    /** LLM 请求超时秒数 */
+    private final int timeoutSeconds;
+    /** LLM 单次响应最大 token 数 */
+    private final int maxTokens;
     /** 退避基准间隔（毫秒） */
     private final long retryBackoffMs;
 
@@ -58,12 +62,15 @@ public class ClaudeProvider implements LLMProvider {
             @Value("${app.llm.claude.api-key}") String apiKey,
             @Value("${app.llm.claude.model:claude-opus-4-8}") String model,
             @Value("${app.llm.timeout-seconds:10}") int timeoutSeconds,
+            @Value("${app.llm.max-tokens:1024}") int maxTokens,
             @Value("${app.llm.max-retries:3}") int maxRetries,
             @Value("${app.llm.retry-backoff-ms:1000}") long retryBackoffMs,
             @Value("${app.llm.circuit-breaker.failure-threshold:5}") int cbFailureThreshold,
             @Value("${app.llm.circuit-breaker.cooldown-seconds:30}") int cbCooldownSeconds) {
         this.apiKey = apiKey;
         this.model = model;
+        this.timeoutSeconds = timeoutSeconds;
+        this.maxTokens = maxTokens;
         this.maxRetries = maxRetries;
         this.retryBackoffMs = retryBackoffMs;
         this.restTemplate = new RestTemplate();
@@ -78,7 +85,7 @@ public class ClaudeProvider implements LLMProvider {
      * <pre>{@code
      * {
      *   "model": "claude-opus-4-8",
-     *   "max_tokens": 1024,
+     *   "max_tokens": <app.llm.max-tokens>,
      *   "system": "<systemPrompt>",
      *   "messages": [{"role": "user/assistant", "content": "..."}],
      *   "tools": [{"name": "...", "description": "...", "input_schema": {...}}]
@@ -162,7 +169,7 @@ public class ClaudeProvider implements LLMProvider {
                                                   List<Map<String, Object>> functionDefs) {
         Map<String, Object> requestBody = new LinkedHashMap<>();
         requestBody.put("model", model);
-        requestBody.put("max_tokens", 1024);
+        requestBody.put("max_tokens", maxTokens);
         requestBody.put("system", systemPrompt);
 
         List<Map<String, Object>> messages = new ArrayList<>();
@@ -205,7 +212,7 @@ public class ClaudeProvider implements LLMProvider {
             return resp.getBody();
         });
 
-        return future.get(10, TimeUnit.SECONDS);
+        return future.get(timeoutSeconds, TimeUnit.SECONDS);
     }
 
     private LLMResponse parseResponse(String responseBody, long start) {

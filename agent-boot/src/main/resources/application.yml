@@ -13,7 +13,7 @@ spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/auto_replay}
     username: ${DB_USER:agent}
-    password: ${DB_PASSWORD:agent123}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
   data:
     redis:
@@ -40,6 +40,7 @@ app:
   llm:
     provider: ${LLM_PROVIDER:claude}
     timeout-seconds: ${LLM_TIMEOUT_SECONDS:10}
+    max-tokens: ${LLM_MAX_TOKENS:1024}
     max-retries: ${LLM_MAX_RETRIES:3}
     retry-backoff-ms: ${LLM_RETRY_BACKOFF_MS:1000}
     circuit-breaker:
@@ -59,12 +60,12 @@ app:
     sensitive-words: {}
   tool:
     timeout-seconds: ${TOOL_TIMEOUT_SECONDS:15}
-    max-retries: 2
+    max-retries: ${TOOL_MAX_RETRIES:2}
   mail:
     host: ${SMTP_HOST:}
     port: ${SMTP_PORT:587}
     username: ${SMTP_USER:}
     password: ${SMTP_PASSWORD:}
   memory:
-    redis-ttl-minutes: 30
-    max-tokens: 4000
+    redis-ttl-minutes: ${MEMORY_REDIS_TTL_MINUTES:30}
+    max-tokens: ${MEMORY_MAX_TOKENS:4000}

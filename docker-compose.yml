@@ -5,15 +5,15 @@ services:
     image: pgvector/pgvector:pg16
     container_name: auto-replay-pg
     environment:
-      POSTGRES_DB: auto_replay
-      POSTGRES_USER: agent
-      POSTGRES_PASSWORD: agent123
+      POSTGRES_DB: ${DB_NAME:-auto_replay}
+      POSTGRES_USER: ${DB_USER:-agent}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agent -d auto_replay"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-agent} -d ${DB_NAME:-auto_replay}"]
       interval: 5s
       timeout: 5s
       retries: 5

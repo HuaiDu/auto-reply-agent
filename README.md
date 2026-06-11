@@ -83,6 +83,9 @@ WECOM_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
 LLM_PROVIDER=claude             # claude | qianwen
 CLAUDE_API_KEY=sk-ant-xxxxxxxxx
 CLAUDE_MODEL=claude-opus-4-8
+LLM_TIMEOUT_SECONDS=10
+LLM_MAX_TOKENS=1024
+MEMORY_MAX_TOKENS=4000
 # 或使用通义千问
 # LLM_PROVIDER=qianwen
 # QIANWEN_API_KEY=sk-xxxxxxxxx
