@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.*;
 
 /**
  * 工具调度引擎 —— LLM Function Calling 的执行层。
@@ -32,7 +33,7 @@ import java.util.Optional;
  * <p>配置项（application.yml → 环境变量）：
  * <ul>
  *   <li>{@code app.tool.max-retries} — 最大重试次数（默认 2）</li>
- *   <li>{@code app.tool.timeout-seconds} — 预留超时配置（默认 15）</li>
+ *   <li>{@code app.tool.timeout-seconds} — 工具执行超时秒数（默认 15）</li>
  * </ul>
  */
 @Service
@@ -43,8 +44,10 @@ public class ToolDispatcher {
     private final ToolRegistry registry;
     /** 最大重试次数（不含首次调用） */
     private final int maxRetries;
-    /** 预留的工具超时秒数 */
+    /** 工具执行超时秒数（通过 Future.get(timeout) 实现） */
     private final int timeoutSeconds;
+    /** 线程池，用于工具调用超时控制 */
+    private final ExecutorService executor;
 
     public ToolDispatcher(
             ToolRegistry registry,
@@ -53,6 +56,7 @@ public class ToolDispatcher {
         this.registry = registry;
         this.maxRetries = maxRetries;
         this.timeoutSeconds = timeoutSeconds;
+        this.executor = Executors.newCachedThreadPool();
     }
 
     /**
@@ -86,10 +90,27 @@ public class ToolDispatcher {
             try {
                 log.info("Executing tool: {}, attempt: {}/{}",
                         toolName, attempt + 1, maxRetries + 1);
-                ToolResult result = tool.execute(params);
+                Future<ToolResult> future = executor.submit(() -> tool.execute(params));
+                ToolResult result = future.get(timeoutSeconds, TimeUnit.SECONDS);
                 log.info("Tool {} completed: success={}, duration={}ms",
                         toolName, result.isSuccess(), result.getDurationMs());
                 return result;
+            } catch (TimeoutException e) {
+                log.warn("Tool {} timeout after {}s, attempt: {}/{}",
+                        toolName, timeoutSeconds, attempt + 1, maxRetries + 1);
+                if (attempt == maxRetries) {
+                    return ToolResult.fail(
+                            "Tool execution timeout after "
+                                    + (maxRetries + 1) + " attempts",
+                            System.currentTimeMillis() - start);
+                }
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return ToolResult.fail("Interrupted during retry",
+                            System.currentTimeMillis() - start);
+                }
             } catch (Exception e) {
                 log.error("Tool {} attempt {} failed", toolName, attempt + 1, e);
                 if (attempt == maxRetries) {
@@ -103,6 +124,8 @@ public class ToolDispatcher {
                     Thread.sleep(500);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
+                    return ToolResult.fail("Interrupted during retry",
+                            System.currentTimeMillis() - start);
                 }
             }
         }
