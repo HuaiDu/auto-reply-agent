@@ -34,8 +34,8 @@ import java.util.Map;
  * <p>消费 Controller 层发布的 {@link MessageReceivedEvent}，按序执行完整的消息处理管线：
  * <ol>
  *   <li><b>消息路由</b> — 白名单校验 + 令牌桶限流</li>
+ *   <li><b>内容安全</b> — 敏感词过滤，拦截内容不写入记忆</li>
  *   <li><b>记忆写入</b> — 用户消息存入 Redis + PostgreSQL</li>
- *   <li><b>内容安全</b> — 敏感词过滤</li>
  *   <li><b>上下文加载 + 摘要压缩</b> — 从 Redis 读取历史 + 已有摘要，
  *       通过 {@link ContextTrimmer#trimWithSummary} 执行滑动窗口裁剪，
  *       超出窗口的旧消息由 LLM 压缩为摘要，窗口内消息保持完整</li>

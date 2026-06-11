@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class WeComAdapterTest {
 
@@ -91,5 +92,12 @@ class WeComAdapterTest {
         String result = adapter.verifyUrl(
                 "wrong-signature", "123", "abc", echostr);
         assertThat(result).isEmpty(); // 签名错误，返回空
+    }
+
+    @Test
+    void shouldRejectUnsupportedPlainSignatureVerification() {
+        assertThatThrownBy(() -> adapter.verifySignature("payload", "sig", "123"))
+                .isInstanceOf(UnsupportedOperationException.class)
+                .hasMessageContaining("nonce");
     }
 }

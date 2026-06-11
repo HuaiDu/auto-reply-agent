@@ -48,6 +48,35 @@ class ToolDispatcherTest {
     }
 
     @Test
+    void shouldReturnFailureWhenToolTimesOut() {
+        ToolProvider slowTool = new ToolProvider() {
+            @Override public String name() { return "slow"; }
+            @Override public String description() { return "Slow"; }
+            @Override public Map<String, Object> parameterSchema() {
+                return Map.of("type", "object");
+            }
+            @Override
+            public ToolResult execute(Map<String, Object> params) {
+                try {
+                    Thread.sleep(2_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return ToolResult.ok("too-late", 2_000);
+            }
+        };
+
+        ToolDispatcher slowDispatcher = new ToolDispatcher(
+                new ToolRegistry(List.of(slowTool)), 0, 1);
+
+        ToolResult result = slowDispatcher.dispatch("slow", Map.of());
+
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.getErrorMessage()).contains("timeout");
+        assertThat(result.getDurationMs()).isLessThan(1_800);
+    }
+
+    @Test
     void shouldRetryOnFailure() {
         ToolProvider flakyTool = new ToolProvider() {
             private int attempt = 0;
