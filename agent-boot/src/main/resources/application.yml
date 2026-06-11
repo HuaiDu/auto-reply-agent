@@ -40,6 +40,11 @@ app:
   llm:
     provider: ${LLM_PROVIDER:claude}
     timeout-seconds: ${LLM_TIMEOUT_SECONDS:10}
+    max-retries: ${LLM_MAX_RETRIES:3}
+    retry-backoff-ms: ${LLM_RETRY_BACKOFF_MS:1000}
+    circuit-breaker:
+      failure-threshold: ${CB_FAILURE_THRESHOLD:5}
+      cooldown-seconds: ${CB_COOLDOWN_SECONDS:30}
     claude:
       api-key: ${CLAUDE_API_KEY:}
       model: ${CLAUDE_MODEL:claude-opus-4-8}
