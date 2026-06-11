@@ -126,7 +126,14 @@ public class CoreEventHandler {
             return;
         }
 
-        // 2. 保存用户消息到记忆
+        // 2. 内容安全检查：敏感内容不进入短期或长期记忆
+        ContentFilter.Result filterResult = contentFilter.check(msg.getContent());
+        if (!filterResult.isSafe()) {
+            log.warn("Message filtered: {}", filterResult.getReason());
+            return;
+        }
+
+        // 3. 保存用户消息到记忆
         Message userMsg = Message.builder()
                 .sessionId(msg.getConversationId())
                 .role("user")
@@ -135,13 +142,6 @@ public class CoreEventHandler {
                 .build();
         memoryService.append(msg.getConversationId(), userMsg);
         pgMemoryStore.save(userMsg);
-
-        // 3. 内容安全检查
-        ContentFilter.Result filterResult = contentFilter.check(msg.getContent());
-        if (!filterResult.isSafe()) {
-            log.warn("Message filtered: {}", filterResult.getReason());
-            return;
-        }
 
         // 4. 加载上下文 + 滑动窗口摘要压缩
         List<Message> context = memoryService.getContext(msg.getConversationId());

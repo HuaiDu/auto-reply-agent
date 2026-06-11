@@ -10,6 +10,7 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
+import jakarta.annotation.PreDestroy;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -211,7 +212,17 @@ public class ClaudeProvider implements LLMProvider {
             return resp.getBody();
         });
 
-        return future.get(timeoutSeconds, TimeUnit.SECONDS);
+        try {
+            return future.get(timeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            future.cancel(true);
+            throw e;
+        }
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        executor.shutdownNow();
     }
 
     private LLMResponse parseResponse(String responseBody, long start) {

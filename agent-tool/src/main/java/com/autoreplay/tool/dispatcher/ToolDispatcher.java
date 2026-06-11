@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import jakarta.annotation.PreDestroy;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -87,15 +88,19 @@ public class ToolDispatcher {
         ToolProvider tool = found.get();
 
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            Future<ToolResult> future = null;
             try {
                 log.info("Executing tool: {}, attempt: {}/{}",
                         toolName, attempt + 1, maxRetries + 1);
-                Future<ToolResult> future = executor.submit(() -> tool.execute(params));
+                future = executor.submit(() -> tool.execute(params));
                 ToolResult result = future.get(timeoutSeconds, TimeUnit.SECONDS);
                 log.info("Tool {} completed: success={}, duration={}ms",
                         toolName, result.isSuccess(), result.getDurationMs());
                 return result;
             } catch (TimeoutException e) {
+                if (future != null) {
+                    future.cancel(true);
+                }
                 log.warn("Tool {} timeout after {}s, attempt: {}/{}",
                         toolName, timeoutSeconds, attempt + 1, maxRetries + 1);
                 if (attempt == maxRetries) {
@@ -136,5 +141,10 @@ public class ToolDispatcher {
 
     public List<Map<String, Object>> getAvailableTools() {
         return registry.getAllSchemas();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        executor.shutdownNow();
     }
 }

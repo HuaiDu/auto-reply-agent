@@ -1,7 +1,5 @@
 package com.autoreplay.adapter.dingtalk;
 
-import com.autoreplay.adapter.router.MessageRouter;
-import com.autoreplay.adapter.router.RateLimiter;
 import com.autoreplay.core.dto.MessageDTO;
 import com.autoreplay.core.event.MessageReceivedEvent;
 import org.junit.jupiter.api.BeforeEach;
@@ -11,7 +9,6 @@ import org.springframework.http.ResponseEntity;
 
 import java.time.Instant;
 import java.util.Map;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -19,15 +16,13 @@ class DingTalkControllerTest {
 
     private DingTalkController controller;
     private FakeDingTalkAdapter adapter;
-    private FakeMessageRouter router;
     private CapturingEventPublisher eventPublisher;
 
     @BeforeEach
     void setUp() {
         adapter = new FakeDingTalkAdapter();
-        router = new FakeMessageRouter();
         eventPublisher = new CapturingEventPublisher();
-        controller = new DingTalkController(adapter, router, eventPublisher);
+        controller = new DingTalkController(adapter, eventPublisher);
     }
 
     @Test
@@ -59,19 +54,18 @@ class DingTalkControllerTest {
     }
 
     @Test
-    void shouldFilterRejectedMessage() {
+    void shouldPublishEventAndLeaveRoutingToCore() {
         adapter.signatureValid = true;
         adapter.message = MessageDTO.builder()
                 .messageId("m2").senderId("spammer").content("spam")
                 .timestamp(Instant.now()).build();
-        router.shouldProcess = false;
 
         ResponseEntity<Map<String, Object>> response = controller.handleWebhook(
                 "valid-sig", "1234567890",
                 "{\"msgId\":\"m2\",\"senderId\":\"spammer\",\"text\":{\"content\":\"spam\"}}");
 
-        assertThat(response.getBody().get("status")).isEqualTo("filtered");
-        assertThat(eventPublisher.publishedEvent).isNull();
+        assertThat(response.getBody().get("status")).isEqualTo("received");
+        assertThat(eventPublisher.publishedEvent).isInstanceOf(MessageReceivedEvent.class);
     }
 
     private static class FakeDingTalkAdapter extends DingTalkAdapter {
@@ -95,19 +89,6 @@ class DingTalkControllerTest {
         @Override
         public MessageDTO parse(String rawPayload) {
             return message;
-        }
-    }
-
-    private static class FakeMessageRouter extends MessageRouter {
-        private boolean shouldProcess = true;
-
-        FakeMessageRouter() {
-            super(new RateLimiter(30), false, Set.of());
-        }
-
-        @Override
-        public boolean shouldProcess(MessageDTO msg) {
-            return shouldProcess;
         }
     }
 

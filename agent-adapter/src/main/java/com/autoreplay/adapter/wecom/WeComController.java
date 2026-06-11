@@ -1,6 +1,5 @@
 package com.autoreplay.adapter.wecom;
 
-import com.autoreplay.adapter.router.MessageRouter;
 import com.autoreplay.core.dto.MessageDTO;
 import com.autoreplay.core.event.MessageReceivedEvent;
 import org.slf4j.Logger;
@@ -24,14 +23,11 @@ public class WeComController {
     private static final Logger log = LoggerFactory.getLogger(WeComController.class);
 
     private final WeComAdapter adapter;
-    private final MessageRouter router;
     private final ApplicationEventPublisher eventPublisher;
 
     public WeComController(WeComAdapter adapter,
-                           MessageRouter router,
                            ApplicationEventPublisher eventPublisher) {
         this.adapter = adapter;
-        this.router = router;
         this.eventPublisher = eventPublisher;
     }
 
@@ -81,15 +77,10 @@ public class WeComController {
             // 4. 解析为统一 MessageDTO
             MessageDTO msg = adapter.parse(decryptedXml);
 
-            // 5. 路由过滤
-            if (!router.shouldProcess(msg)) {
-                return ResponseEntity.ok(buildEmptyResponse());
-            }
-
-            // 6. 发布事件（异步处理），同时返回同步回执
+            // 5. 发布事件（异步处理），由核心引擎统一路由，同时返回同步回执
             eventPublisher.publishEvent(new MessageReceivedEvent(this, msg));
 
-            // 7. 返回「收到消息」的加密回复给企业微信
+            // 6. 返回「收到消息」的加密回复给企业微信
             String replyXml = buildReceiveReply(msg);
             String encrypted = adapter.encryptMessage(replyXml);
             String signature = generateSignature(encrypted, timestamp, nonce);

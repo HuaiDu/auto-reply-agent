@@ -5,6 +5,7 @@ import com.autoreplay.core.dto.MessageDTO;
 import com.autoreplay.core.dto.ReplyDTO;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -108,11 +109,12 @@ public class DingTalkAdapter implements MessageAdapter {
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
 
-                String body = String.format(
-                        "{\"msgtype\":\"text\",\"text\":{\"content\":\"%s\"}}",
-                        reply.getContent().replace("\"", "\\\""));
+                ObjectNode bodyNode = MAPPER.createObjectNode();
+                bodyNode.put("msgtype", "text");
+                bodyNode.putObject("text").put("content", reply.getContent());
 
-                HttpEntity<String> request = new HttpEntity<>(body, headers);
+                HttpEntity<String> request = new HttpEntity<>(
+                        MAPPER.writeValueAsString(bodyNode), headers);
                 ResponseEntity<String> response = restTemplate.exchange(
                         url, HttpMethod.POST, request, String.class);
                 log.info("DingTalk reply sent, status: {}", response.getStatusCode());

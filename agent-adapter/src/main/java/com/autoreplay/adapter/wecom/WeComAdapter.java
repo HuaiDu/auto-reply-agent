@@ -3,6 +3,8 @@ package com.autoreplay.adapter.wecom;
 import com.autoreplay.adapter.spi.MessageAdapter;
 import com.autoreplay.core.dto.MessageDTO;
 import com.autoreplay.core.dto.ReplyDTO;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.xml.XmlMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,6 +24,7 @@ import java.util.Map;
 public class WeComAdapter implements MessageAdapter {
 
     private static final Logger log = LoggerFactory.getLogger(WeComAdapter.class);
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final XmlMapper XML_MAPPER = new XmlMapper();
     private static final String PLATFORM = "wecom";
 
@@ -77,9 +80,8 @@ public class WeComAdapter implements MessageAdapter {
     @Override
     public boolean verifySignature(String payload, String signature,
                                     String timestamp) {
-        // 企业微信签名在 Controller 层验证（需要 nonce 参数）
-        // 这里保留接口兼容性，实际验签在 WeComCryptUtil
-        return true;
+        throw new UnsupportedOperationException(
+                "WeCom signature verification requires nonce");
     }
 
     /**
@@ -144,15 +146,16 @@ public class WeComAdapter implements MessageAdapter {
                 String url = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
                         + "?access_token=" + accessToken;
 
-                String body = String.format(
-                        "{\"touser\":\"%s\",\"msgtype\":\"text\"," +
-                        "\"agentid\":%s,\"text\":{\"content\":\"%s\"}}",
-                        reply.getReceiverId(), agentId,
-                        reply.getContent().replace("\"", "\\\""));
+                ObjectNode bodyNode = MAPPER.createObjectNode();
+                bodyNode.put("touser", reply.getReceiverId());
+                bodyNode.put("msgtype", "text");
+                bodyNode.put("agentid", Long.parseLong(agentId));
+                bodyNode.putObject("text").put("content", reply.getContent());
 
                 HttpHeaders headers = new HttpHeaders();
                 headers.setContentType(MediaType.APPLICATION_JSON);
-                HttpEntity<String> request = new HttpEntity<>(body, headers);
+                HttpEntity<String> request = new HttpEntity<>(
+                        MAPPER.writeValueAsString(bodyNode), headers);
 
                 ResponseEntity<String> response = restTemplate.exchange(
                         url, HttpMethod.POST, request, String.class);
