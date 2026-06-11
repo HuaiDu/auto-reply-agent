@@ -120,51 +120,64 @@ public class WeComAdapter implements MessageAdapter {
 
     @Override
     public void sendReply(ReplyDTO reply) {
-        try {
-            // 构建回复 XML
-            long now = System.currentTimeMillis() / 1000;
-            String replyXml = String.format(
-                    "<xml>" +
-                    "<ToUserName><![CDATA[%s]]></ToUserName>" +
-                    "<FromUserName><![CDATA[%s]]></FromUserName>" +
-                    "<CreateTime>%d</CreateTime>" +
-                    "<MsgType><![CDATA[text]]></MsgType>" +
-                    "<Content><![CDATA[%s]]></Content>" +
-                    "</xml>",
-                    reply.getReceiverId(), corpId, now,
-                    reply.getContent());
+        int maxRetries = 2;
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            try {
+                // 构建回复 XML
+                long now = System.currentTimeMillis() / 1000;
+                String replyXml = String.format(
+                        "<xml>" +
+                        "<ToUserName><![CDATA[%s]]></ToUserName>" +
+                        "<FromUserName><![CDATA[%s]]></FromUserName>" +
+                        "<CreateTime>%d</CreateTime>" +
+                        "<MsgType><![CDATA[text]]></MsgType>" +
+                        "<Content><![CDATA[%s]]></Content>" +
+                        "</xml>",
+                        reply.getReceiverId(), corpId, now,
+                        reply.getContent());
 
-            // 加密回复
-            String encrypted = cryptUtil.encrypt(replyXml);
+                // 加密回复
+                String encrypted = cryptUtil.encrypt(replyXml);
 
-            // 生成签名
-            String nonce = String.valueOf((int) (Math.random() * 1000000000));
-            String timestamp = String.valueOf(now);
-            String sigRaw = token + timestamp + nonce + encrypted;
-            String signature = WeComCryptUtil.verifySignature(
-                    token, timestamp, nonce, encrypted, "") ? "" : "";
+                // 实际发送通过 HTTP POST 到企业微信 API
+                String accessToken = getAccessToken();
+                String url = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
+                        + "?access_token=" + accessToken;
 
-            // 实际发送通过 HTTP POST 到企业微信 API
-            String accessToken = getAccessToken();
-            String url = "https://qyapi.weixin.qq.com/cgi-bin/message/send"
-                    + "?access_token=" + accessToken;
+                String body = String.format(
+                        "{\"touser\":\"%s\",\"msgtype\":\"text\"," +
+                        "\"agentid\":%s,\"text\":{\"content\":\"%s\"}}",
+                        reply.getReceiverId(), agentId,
+                        reply.getContent().replace("\"", "\\\""));
 
-            String body = String.format(
-                    "{\"touser\":\"%s\",\"msgtype\":\"text\"," +
-                    "\"agentid\":%s,\"text\":{\"content\":\"%s\"}}",
-                    reply.getReceiverId(), agentId,
-                    reply.getContent().replace("\"", "\\\""));
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_JSON);
+                HttpEntity<String> request = new HttpEntity<>(body, headers);
 
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
-            HttpEntity<String> request = new HttpEntity<>(body, headers);
-
-            ResponseEntity<String> response = restTemplate.exchange(
-                    url, HttpMethod.POST, request, String.class);
-            log.info("WeCom reply sent, status: {}", response.getStatusCode());
-
-        } catch (Exception e) {
-            log.error("Failed to send WeCom reply", e);
+                ResponseEntity<String> response = restTemplate.exchange(
+                        url, HttpMethod.POST, request, String.class);
+                log.info("WeCom reply sent, status: {}", response.getStatusCode());
+                return;
+            } catch (Exception e) {
+                log.error("Failed to send WeCom reply, attempt {}/{}",
+                        attempt + 1, maxRetries + 1, e);
+                if (attempt == maxRetries) {
+                    String preview = reply.getContent() != null
+                            ? reply.getContent().substring(0,
+                                    Math.min(100, reply.getContent().length()))
+                            : "<null>";
+                    log.error("WeCom reply permanently failed after {} attempts, "
+                            + "receiver={}, content preview: {}",
+                            maxRetries + 1, reply.getReceiverId(), preview);
+                    return;
+                }
+                try {
+                    Thread.sleep(1000L * (attempt + 1));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
     }
 

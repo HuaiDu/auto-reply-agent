@@ -100,22 +100,43 @@ public class DingTalkAdapter implements MessageAdapter {
 
     @Override
     public void sendReply(ReplyDTO reply) {
-        try {
-            String url = "https://oapi.dingtalk.com/robot/sendBySession?session="
-                    + reply.getConversationId();
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.APPLICATION_JSON);
+        int maxRetries = 2;
+        for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            try {
+                String url = "https://oapi.dingtalk.com/robot/sendBySession?session="
+                        + reply.getConversationId();
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_JSON);
 
-            String body = String.format(
-                    "{\"msgtype\":\"text\",\"text\":{\"content\":\"%s\"}}",
-                    reply.getContent().replace("\"", "\\\""));
+                String body = String.format(
+                        "{\"msgtype\":\"text\",\"text\":{\"content\":\"%s\"}}",
+                        reply.getContent().replace("\"", "\\\""));
 
-            HttpEntity<String> request = new HttpEntity<>(body, headers);
-            ResponseEntity<String> response = restTemplate.exchange(
-                    url, HttpMethod.POST, request, String.class);
-            log.info("DingTalk reply sent, status: {}", response.getStatusCode());
-        } catch (Exception e) {
-            log.error("Failed to send DingTalk reply", e);
+                HttpEntity<String> request = new HttpEntity<>(body, headers);
+                ResponseEntity<String> response = restTemplate.exchange(
+                        url, HttpMethod.POST, request, String.class);
+                log.info("DingTalk reply sent, status: {}", response.getStatusCode());
+                return;
+            } catch (Exception e) {
+                log.error("Failed to send DingTalk reply, attempt {}/{}",
+                        attempt + 1, maxRetries + 1, e);
+                if (attempt == maxRetries) {
+                    String preview = reply.getContent() != null
+                            ? reply.getContent().substring(0,
+                                    Math.min(100, reply.getContent().length()))
+                            : "<null>";
+                    log.error("DingTalk reply permanently failed after {} attempts, "
+                            + "receiver={}, content preview: {}",
+                            maxRetries + 1, reply.getReceiverId(), preview);
+                    return;
+                }
+                try {
+                    Thread.sleep(1000L * (attempt + 1));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
     }
 
